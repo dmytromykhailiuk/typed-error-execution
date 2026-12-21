@@ -77,7 +77,6 @@ const response = settled.unwrap(); // safe, and the compiler knows it
 - [TypeScript notes](#typescript-notes)
 - [API reference](#api-reference)
 - [Comparison](#comparison)
-- [Development](#development)
 
 ---
 
@@ -661,7 +660,7 @@ If every member is synchronous you get a `Result` straight back, with no promise
 
 Order is deterministic: the reported error is the first one in argument order, not the first to settle in time.
 
-`all` stops at the first failure. To keep every failure, use `[collect](#collecting-every-error)`.
+`all` stops at the first failure. To keep every failure, use [`collect`](#collecting-every-error).
 
 ---
 
