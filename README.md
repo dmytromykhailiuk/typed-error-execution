@@ -102,10 +102,11 @@ import {
   type BrandOf, // the type a brand() factory produces
   type Brand, // the shape of a brand() factory itself
   type CheckedBrand, // the same, with is() and safe() on it
+  type AsyncResult, // an asynchronous chain, to annotate with — a type, not a class
 } from "@dmytromykhailiuk/typed-error-execution";
 ```
 
-Everything else lives on `Result`. There is no `AsyncResult` to import — the asynchronous half of a chain is produced for you and inferred at every step, so you use it constantly without ever naming it.
+Everything else lives on `Result`. `AsyncResult` is exported as a type only — there is no class to construct or to `instanceof` against. The asynchronous half of a chain is produced for you and inferred at every step, so you use it constantly and rarely need to name it.
 
 ---
 
@@ -962,19 +963,25 @@ const loadOrder = Result.registerExecution(async (id: string, viewerId: string) 
 
 ### Naming an asynchronous chain
 
-The asynchronous class is not exported, so you never write it by hand. When you do need to name one, infer it from a function that produces one:
+`AsyncResult<T, E>` is exported as a type only: annotate with it, but there is nothing to `new`, no `AsyncResult.from()` and no `instanceof` check.
+
+```ts
+import type { AsyncResult } from "@dmytromykhailiuk/typed-error-execution";
+
+// middleware that works on any chain loading an order
+const instrumented = (chain: AsyncResult<Order, NotFoundError>, route: string) =>
+  chain
+    .tap(() => metrics.increment("order.loaded", { route }))
+    .tapError((e) => metrics.increment("order.failed", { route, tag: e._tag }));
+```
+
+If you would rather not spell out the types, infer them from a function that produces the chain:
 
 ```ts
 const loadOrder = Result.registerExecution(async (id: string) => { ... });
 
 type OrderChain = ReturnType<typeof loadOrder>;
 type OrderResult = Awaited<ReturnType<OrderChain["getResult"]>>; // Result<Order, …>
-
-// middleware that works on any chain this function returns
-const instrumented = (chain: OrderChain, route: string) =>
-  chain
-    .tap(() => metrics.increment("order.loaded", { route }))
-    .tapError((e) => metrics.increment("order.failed", { route, tag: e._tag }));
 ```
 
 In practice this comes up rarely: the chain is usually built and consumed in one expression, and `await` hands you back an ordinary `Result`, which _is_ exported and nameable.
@@ -1053,7 +1060,7 @@ A tag may not contain `.` — the factory composes the path, and a hand-written 
 | Dependency injection             | no                   | no                  | yes                  |
 | Concurrency, retries, scheduling | no                   | no                  | yes                  |
 | Bundle size                      | **1.4 KB** min+gz    | comparable          | substantially larger |
-| Names to import                  | **6**, plus 4 types  | a dozen or so       | many                 |
+| Names to import                  | **6**, plus 5 types  | a dozen or so       | many                 |
 
 Pick Effect when you want the whole platform. Pick this when you want typed errors and nothing else in the way.
 

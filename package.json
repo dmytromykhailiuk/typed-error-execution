@@ -1,6 +1,6 @@
 {
   "name": "@dmytromykhailiuk/typed-error-execution",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "Typed, tagged errors for TypeScript. A Result type that tracks every failure a call can produce in its signature and subtracts each one as you handle it, plus branded types for values that must not be interchangeable — inspired by Effect and neverthrow, but small and boring on purpose.",
   "type": "module",
   "sideEffects": false,

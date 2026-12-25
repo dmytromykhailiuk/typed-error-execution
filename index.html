@@ -874,7 +874,7 @@
       <div class="rail" id="site-rail">
         <div class="brand">
           <span class="brand-mark">typed-error-execution</span>
-          <span class="brand-ver">2.0.1</span>
+          <span class="brand-ver">2.1.0</span>
         </div>
         <p class="brand-sub">
           Typed, tagged errors for TypeScript. Zero dependencies.
@@ -1684,19 +1684,22 @@ const loadOrder = Result.registerExecution(async (id: string, viewerId: string) 
         <!-- ──────────────────────────────────────────────────────────── -->
         <section id="typescript">
 <p class="eyebrow">Types</p>
-<h2>TypeScript notes<a class="anchor" href="#typescript" aria-label="Link to TypeScript notes">#</a></h2><h3 id="inference-rules">How the union moves<a class="anchor" href="#inference-rules" aria-label="Link to How the union moves">#</a></h3><div class="table-wrap"><table><thead><tr><th>Operation</th><th>Effect on the error union</th></tr></thead><tbody><tr><td><code>mapValue(fn)</code></td><td>adds whatever <code>fn</code> can fail with</td></tr><tr><td><code>mapError(fn)</code></td><td><strong>replaces</strong> the union entirely</td></tr><tr><td><code>handleError(A, B, fn)</code></td><td>removes <code>A</code> and <code>B</code>, adds <code>fn</code>'s failures</td></tr><tr><td><code>tap</code> / <code>tapError</code></td><td>unchanged</td></tr><tr><td><code>Result.all([...])</code></td><td>the union of every member</td></tr><tr><td><code>Result.collect([...])</code></td><td>a <em>tuple</em> of every member, each widened with <code>null</code></td></tr><tr><td><code>Result.registerExecution(fn)</code></td><td>collapses a union of results into one result</td></tr></tbody></table></div><h3 id="naming-async">Naming an asynchronous chain<a class="anchor" href="#naming-async" aria-label="Link to Naming an asynchronous chain">#</a></h3><p>The asynchronous class is not exported, so you never write it by hand. When you do need to name one — a helper that takes a chain, or a declared return type — infer it from the function that produces one:</p><div class="snippet">
-  <div class="snippet-head"><span class="snippet-lang">ts</span><span class="snippet-note">Inference names it for you — there is nothing to import</span></div>
-  <pre><code data-lang="ts">const loadOrder = Result.registerExecution(async (id: string) =&gt; { ... });
+<h2>TypeScript notes<a class="anchor" href="#typescript" aria-label="Link to TypeScript notes">#</a></h2><h3 id="inference-rules">How the union moves<a class="anchor" href="#inference-rules" aria-label="Link to How the union moves">#</a></h3><div class="table-wrap"><table><thead><tr><th>Operation</th><th>Effect on the error union</th></tr></thead><tbody><tr><td><code>mapValue(fn)</code></td><td>adds whatever <code>fn</code> can fail with</td></tr><tr><td><code>mapError(fn)</code></td><td><strong>replaces</strong> the union entirely</td></tr><tr><td><code>handleError(A, B, fn)</code></td><td>removes <code>A</code> and <code>B</code>, adds <code>fn</code>'s failures</td></tr><tr><td><code>tap</code> / <code>tapError</code></td><td>unchanged</td></tr><tr><td><code>Result.all([...])</code></td><td>the union of every member</td></tr><tr><td><code>Result.collect([...])</code></td><td>a <em>tuple</em> of every member, each widened with <code>null</code></td></tr><tr><td><code>Result.registerExecution(fn)</code></td><td>collapses a union of results into one result</td></tr></tbody></table></div><h3 id="naming-async">Naming an asynchronous chain<a class="anchor" href="#naming-async" aria-label="Link to Naming an asynchronous chain">#</a></h3><p><code>AsyncResult&lt;T, E&gt;</code> is exported as a type only: annotate with it — a helper that takes a chain, or a declared return type — but there is nothing to <code>new</code>, no <code>AsyncResult.from()</code> and no <code>instanceof</code> check.</p><div class="snippet">
+  <div class="snippet-head"><span class="snippet-lang">ts</span><span class="snippet-note">A type-only import — there is no class behind it</span></div>
+  <pre><code data-lang="ts">import type { AsyncResult } from "@dmytromykhailiuk/typed-error-execution";
 
-type OrderChain = ReturnType&lt;typeof loadOrder&gt;;
-type OrderResult = Awaited&lt;ReturnType&lt;OrderChain["getResult"]&gt;&gt;; // Result&lt;Order, …&gt;
-
-// middleware that works on any chain this function returns
-const instrumented = (chain: OrderChain, route: string) =&gt;
+// middleware that works on any chain loading an order
+const instrumented = (chain: AsyncResult&lt;Order, NotFoundError&gt;, route: string) =&gt;
   chain
     .tap(() =&gt; metrics.increment("order.loaded", { route }))
     .tapError((e) =&gt; metrics.increment("order.failed", { route, tag: e._tag }));</code></pre>
-</div><p>In practice this comes up rarely: a chain is usually built and consumed in one expression, and <code>getResult()</code> hands you back an ordinary <code>Result</code>, which <em>is</em> exported and nameable.</p><h3 id="proving-inference">The inference rules are tested<a class="anchor" href="#proving-inference" aria-label="Link to The inference rules are tested">#</a></h3><p>The library ships 57 compile-time assertions in <code>tests/types.test-d.ts</code>, plus 14 calls that must <em>not</em> compile. Nothing in that file runs — <code>tsc</code> is the test. If a union stops collapsing, if <code>handleError</code> stops subtracting or starts accepting a class that is not in the union, or if the sync/async dispatch picks the wrong branch, the build fails on the exact assertion that regressed.</p><div class="snippet">
+</div><p>If you would rather not spell out the types, infer them from a function that produces the chain:</p><div class="snippet">
+  <div class="snippet-head"><span class="snippet-lang">ts</span></div>
+  <pre><code data-lang="ts">const loadOrder = Result.registerExecution(async (id: string) =&gt; { ... });
+
+type OrderChain = ReturnType&lt;typeof loadOrder&gt;;
+type OrderResult = Awaited&lt;ReturnType&lt;OrderChain["getResult"]&gt;&gt;; // Result&lt;Order, …&gt;</code></pre>
+</div><p>In practice this comes up rarely: a chain is usually built and consumed in one expression, and <code>getResult()</code> hands you back an ordinary <code>Result</code>, which <em>is</em> exported and nameable.</p><h3 id="proving-inference">The inference rules are tested<a class="anchor" href="#proving-inference" aria-label="Link to The inference rules are tested">#</a></h3><p>The library ships 57 compile-time assertions in <code>tests/types.test-d.ts</code>, plus 16 calls that must <em>not</em> compile. Nothing in that file runs — <code>tsc</code> is the test. If a union stops collapsing, if <code>handleError</code> stops subtracting or starts accepting a class that is not in the union, or if the sync/async dispatch picks the wrong branch, the build fails on the exact assertion that regressed.</p><div class="snippet">
   <div class="snippet-head"><span class="snippet-lang">ts</span><span class="snippet-note">tests/types.test-d.ts — run with npm run typecheck</span></div>
   <pre><code data-lang="ts">type Equal&lt;X, Y&gt; =
   (&lt;T&gt;() =&gt; T extends X ? 1 : 2) extends &lt;T&gt;() =&gt; T extends Y ? 1 : 2 ? true : false;
@@ -1723,7 +1726,7 @@ registered(1).handleError(CError, () =&gt; Result.ok(0));</code></pre>
         <!-- ──────────────────────────────────────────────────────────── -->
         <section id="comparison">
 <p class="eyebrow">Context</p>
-<h2>How it compares<a class="anchor" href="#comparison" aria-label="Link to How it compares">#</a></h2><div class="table-wrap"><table><thead><tr><th></th><th>this</th><th>neverthrow</th><th>Effect</th></tr></thead><tbody><tr><td>Error union in the type</td><td>yes</td><td>yes</td><td>yes</td></tr><tr><td>Handle by error class</td><td><strong>yes, subtractive</strong></td><td>manual</td><td>yes, via tags</td></tr><tr><td>Sync and async</td><td><strong>one API</strong></td><td>two types, two APIs</td><td>one API</td></tr><tr><td>Runtime to install</td><td>none</td><td>none</td><td>yes</td></tr><tr><td>Generator syntax</td><td>no</td><td>no</td><td>yes</td></tr><tr><td>Dependency injection</td><td>no</td><td>no</td><td>yes</td></tr><tr><td>Concurrency · retries · scheduling</td><td>no</td><td>no</td><td>yes</td></tr><tr><td>Bundle size</td><td><strong>1.4 KB</strong> min+gz</td><td>comparable</td><td>substantially larger</td></tr><tr><td>Names to import</td><td><strong>6</strong>, plus 4 types</td><td>a dozen or so</td><td>many</td></tr></tbody></table></div><p>Pick <a href='https://effect.website/'>Effect</a> when you want the whole platform — it is a genuinely better answer for large systems that need structured concurrency, resource safety and injection. Pick this one when you want typed errors and nothing else in the way.</p><p>The practical difference against <a href='https://github.com/supermacro/neverthrow'>neverthrow</a> is two things: <code>handleError</code>, which removes a failure class from the union rather than making you rebuild it by hand, and the absence of a separate asynchronous type to convert into and out of.</p>
+<h2>How it compares<a class="anchor" href="#comparison" aria-label="Link to How it compares">#</a></h2><div class="table-wrap"><table><thead><tr><th></th><th>this</th><th>neverthrow</th><th>Effect</th></tr></thead><tbody><tr><td>Error union in the type</td><td>yes</td><td>yes</td><td>yes</td></tr><tr><td>Handle by error class</td><td><strong>yes, subtractive</strong></td><td>manual</td><td>yes, via tags</td></tr><tr><td>Sync and async</td><td><strong>one API</strong></td><td>two types, two APIs</td><td>one API</td></tr><tr><td>Runtime to install</td><td>none</td><td>none</td><td>yes</td></tr><tr><td>Generator syntax</td><td>no</td><td>no</td><td>yes</td></tr><tr><td>Dependency injection</td><td>no</td><td>no</td><td>yes</td></tr><tr><td>Concurrency · retries · scheduling</td><td>no</td><td>no</td><td>yes</td></tr><tr><td>Bundle size</td><td><strong>1.4 KB</strong> min+gz</td><td>comparable</td><td>substantially larger</td></tr><tr><td>Names to import</td><td><strong>6</strong>, plus 5 types</td><td>a dozen or so</td><td>many</td></tr></tbody></table></div><p>Pick <a href='https://effect.website/'>Effect</a> when you want the whole platform — it is a genuinely better answer for large systems that need structured concurrency, resource safety and injection. Pick this one when you want typed errors and nothing else in the way.</p><p>The practical difference against <a href='https://github.com/supermacro/neverthrow'>neverthrow</a> is two things: <code>handleError</code>, which removes a failure class from the union rather than making you rebuild it by hand, and the absence of a separate asynchronous type to convert into and out of.</p>
         </section>
         <!-- ──────────────────────────────────────────────────────────── -->
         <section id="exports">
@@ -1738,12 +1741,15 @@ registered(1).handleError(CError, () =&gt; Result.ok(0));</code></pre>
   InvalidBrand,
   type Branded,
   type BrandOf,
+  type Brand,
+  type CheckedBrand,
+  type AsyncResult,
 } from "@dmytromykhailiuk/typed-error-execution";</code></pre>
-</div><p>That is the entire public surface. The asynchronous chain class, the type helpers and the runtime guards are reached through <code>Result</code> or inferred — see <a href='#naming-async'>naming an asynchronous chain</a> if you need to write one down.</p><h4>Running it locally</h4><div class="snippet">
+</div><p>That is the entire public surface. <code>AsyncResult</code> is a type only — there is no class to import — and the type helpers and runtime guards are reached through <code>Result</code> or inferred. See <a href='#naming-async'>naming an asynchronous chain</a> if you need to write one down.</p><h4>Running it locally</h4><div class="snippet">
   <div class="snippet-head"><span class="snippet-lang">sh</span></div>
   <pre><code data-lang="sh">npm run playground        # a runnable tour of every feature
 npm run playground:watch  # the same, re-running on save
-npm test                  # 196 runtime tests, 100% coverage
+npm test                  # 197 runtime tests, 100% coverage
 npm run typecheck         # 57 compile-time inference assertions
 npm run verify            # lint + typecheck + test + build</code></pre>
 </div>

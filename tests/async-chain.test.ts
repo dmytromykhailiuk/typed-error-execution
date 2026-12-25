@@ -1,18 +1,26 @@
 /**
  * The asynchronous half of a chain.
  *
- * `AsyncResult` is not exported, so everything here reaches it the way a user
- * would: through `toAsync()`, or by handing a chain an asynchronous callback.
+ * `AsyncResult` is exported as a type only, so everything here reaches its values
+ * the way a user would: through `toAsync()`, or by handing a chain an
+ * asynchronous callback.
  *
  * It is deliberately not thenable, so a chain is always finished with
  * `getResult()` or with a terminal — never with a bare `await chain`.
  */
 import { describe, expect, it, vi } from "vitest";
 import { Result, ResultUnwrapError } from "../src";
+import * as api from "../src";
 import { NotFoundError, ParseError, TimeoutError, TooSmallError, tick } from "./helpers";
 
 /** An async chain carrying a value. */
 const asyncOk = <T>(value: T) => Result.ok(value).toAsync();
+
+describe("the package entry", () => {
+  it("exposes no AsyncResult at runtime", () => {
+    expect("AsyncResult" in api).toBe(false);
+  });
+});
 
 describe("mapValue on an async chain", () => {
   it("accepts a synchronous callback", async () => {

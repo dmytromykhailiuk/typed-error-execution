@@ -4,12 +4,11 @@
  * Nothing here runs — `npm run typecheck` is the test. If an inference rule
  * regresses, `tsc` fails on the corresponding `Expect<...>` line. Kept out of
  * the vitest glob on purpose (`.test-d.ts`, not `.test.ts`).
- *
- * `AsyncResult` is not exported, so it is named here the only way users can
- * name it: by inferring it back out of a chain that turned asynchronous.
  */
 import { InvalidBrand, Result, Tagged, TaggedError, brand } from "../src";
-import type { BrandOf, Branded } from "../src";
+import * as api from "../src";
+import type { AsyncResult, BrandOf, Branded } from "../src";
+import * as resultModule from "../src/result";
 
 type Equal<X, Y> = (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2
   ? true
@@ -24,11 +23,11 @@ class AError extends Tagged("AError") {
 class BError extends Tagged("BError") {}
 class CError extends Tagged("CError") {}
 
-/** The unexported AsyncResult, recovered the way a user would meet it. */
-type AsyncOf<T, E> = ReturnType<typeof asyncProbe<T, E>>;
-declare function asyncProbe<T, E>(): ReturnType<
-  ReturnType<typeof Result.registerExecution<[], Promise<Result<T, E>>>>
->;
+// ── AsyncResult is exported as a type only ───────────────────────────────
+// @ts-expect-error there is no AsyncResult value to construct or instanceof
+export const _noAsyncValue = api.AsyncResult;
+// @ts-expect-error nor does its module export a class that built declarations would expose
+export const _noAsyncClass = resultModule.AsyncResult;
 
 // ── Result.ok / err ──────────────────────────────────────────────────────
 export type _ok = Expect<Equal<typeof okNumber, Result<number, never>>>;
@@ -67,8 +66,13 @@ const registeredAsync = Result.registerExecution(async (id: string) => {
   return Result.ok({ id });
 });
 export type _registeredAsync = Expect<
-  Equal<ReturnType<typeof registeredAsync>, AsyncOf<{ id: string }, AError>>
+  Equal<ReturnType<typeof registeredAsync>, AsyncResult<{ id: string }, AError>>
 >;
+export type _namedIsInferred = Expect<
+  Equal<AsyncResult<number, AError>, ReturnType<typeof inferredChain>>
+>;
+const inferredChain = () =>
+  Result.ok(1).mapValue(async (n) => (n > 0 ? Result.ok(n) : Result.err(new AError(n))));
 // The chain is not thenable, so `getResult()` — not `await` — is what yields
 // the Result. `Awaited` on the chain itself is a no-op, and that is asserted too.
 export type _resolvesToResult = Expect<
@@ -88,18 +92,20 @@ const mapped = registered(1).mapValue((s) =>
 );
 
 export type _mapValueAsync = Expect<
-  Equal<typeof mappedAsync, AsyncOf<number, AError | BError | CError>>
+  Equal<typeof mappedAsync, AsyncResult<number, AError | BError | CError>>
 >;
 const mappedAsync = registered(1).mapValue(async (s) =>
   s.length > 0 ? Result.ok(s.length) : Result.err(new CError()),
 );
 
 // A callback returning an AsyncResult turns the chain async just the same.
-export type _mapValueNested = Expect<Equal<typeof mappedNested, AsyncOf<{ id: string }, AError>>>;
+export type _mapValueNested = Expect<
+  Equal<typeof mappedNested, AsyncResult<{ id: string }, AError>>
+>;
 const mappedNested = Result.ok("x").mapValue((s) => registeredAsync(s));
 
 // A callback with one sync and one async branch counts as async.
-export type _mapValueMixed = Expect<Equal<typeof mappedMixed, AsyncOf<number, CError>>>;
+export type _mapValueMixed = Expect<Equal<typeof mappedMixed, AsyncResult<number, CError>>>;
 const mappedMixed = Result.ok(1).mapValue((n) =>
   n > 0 ? Result.ok(n) : Promise.resolve(Result.err(new CError())),
 );
@@ -110,7 +116,9 @@ const replaced = registered(1).mapError(() =>
   Math.random() > 0.5 ? Result.ok(0) : Result.err(new CError()),
 );
 
-export type _mapErrorAsync = Expect<Equal<typeof replacedAsync, AsyncOf<string | number, CError>>>;
+export type _mapErrorAsync = Expect<
+  Equal<typeof replacedAsync, AsyncResult<string | number, CError>>
+>;
 const replacedAsync = registered(1).mapError(async () =>
   Math.random() > 0.5 ? Result.ok(0) : Result.err(new CError()),
 );
@@ -135,7 +143,7 @@ export type _handleIntroduces = Expect<
 const handledIntroduces = registered(1).handleError(AError, () => Result.err(new CError()));
 
 // An async handler turns the chain async without changing the subtraction.
-export type _handleAsync = Expect<Equal<typeof handledAsync, AsyncOf<string | number, BError>>>;
+export type _handleAsync = Expect<Equal<typeof handledAsync, AsyncResult<string | number, BError>>>;
 const handledAsync = registered(1).handleError(AError, async (e) => Result.ok(e.limit));
 
 // The handler parameter is narrowed to the listed classes.
@@ -302,7 +310,7 @@ const brandHandled = PositiveNumber.safe(1).handleError(InvalidBrand, () => Resu
 export type _tapSync = Expect<Equal<typeof tapped, Result<string, AError | BError>>>;
 const tapped = registered(1).tap(() => {});
 
-export type _tapAsync = Expect<Equal<typeof tappedAsync, AsyncOf<string, AError | BError>>>;
+export type _tapAsync = Expect<Equal<typeof tappedAsync, AsyncResult<string, AError | BError>>>;
 const tappedAsync = registered(1).tap(async () => {});
 
 // ── try follows the same rule ────────────────────────────────────────────
@@ -312,7 +320,7 @@ const triedSync = Result.try(
   () => new CError(),
 );
 
-export type _tryAsync = Expect<Equal<typeof triedAsync, AsyncOf<number, CError>>>;
+export type _tryAsync = Expect<Equal<typeof triedAsync, AsyncResult<number, CError>>>;
 const triedAsync = Result.try(
   async () => 1,
   () => new CError(),
@@ -328,7 +336,7 @@ const lifted = Result.fromThrowable(
 );
 
 export type _fromThrowableAsync = Expect<
-  Equal<typeof liftedAsync, (id: string) => AsyncOf<{ id: string }, CError>>
+  Equal<typeof liftedAsync, (id: string) => AsyncResult<{ id: string }, CError>>
 >;
 const liftedAsync = Result.fromThrowable(
   async (id: string) => ({ id }),
@@ -347,7 +355,7 @@ export type _all = Expect<Equal<typeof combined, Result<[string, string], AError
 const combined = Result.all([registered(1), registered(2)]);
 
 export type _allAsync = Expect<
-  Equal<typeof combinedAsync, AsyncOf<[string, { id: string }], AError | BError>>
+  Equal<typeof combinedAsync, AsyncResult<[string, { id: string }], AError | BError>>
 >;
 const combinedAsync = Result.all([registered(1), registeredAsync("x")]);
 
@@ -375,7 +383,7 @@ const collectedDistinct = Result.collect([
 export type _collectAsync = Expect<
   Equal<
     typeof collectedAsync,
-    AsyncOf<[string, { id: string }], [AError | BError | null, AError | null]>
+    AsyncResult<[string, { id: string }], [AError | BError | null, AError | null]>
   >
 >;
 const collectedAsync = Result.collect([registered(1), registeredAsync("x")]);

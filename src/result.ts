@@ -112,8 +112,8 @@ export class ResultUnwrapError extends Error {
  * repeating the two `instanceof` tests at every call site.
  */
 function liftAsync(value: unknown): AnyAsyncResult | null {
-  if (value instanceof AsyncResult) return value;
-  if (value instanceof Promise) return AsyncResult.from(value);
+  if (value instanceof AsyncResultImpl) return value;
+  if (value instanceof Promise) return AsyncResultImpl.from(value);
   return null;
 }
 
@@ -127,7 +127,7 @@ function liftAsync(value: unknown): AnyAsyncResult | null {
  * instead of the `Result` inside it.
  */
 function settle(value: unknown): AnyResult | Promise<AnyResult> {
-  return value instanceof AsyncResult ? value.getResult() : (value as AnyResult);
+  return value instanceof AsyncResultImpl ? value.getResult() : (value as AnyResult);
 }
 
 /**
@@ -258,7 +258,7 @@ export class Result<T, E> {
       const produced = fn();
       if (!(produced instanceof Promise)) return Result.ok(produced) as never;
 
-      return AsyncResult.from(
+      return AsyncResultImpl.from(
         produced.then(
           (value: Awaited<T>) => Result.ok(value),
           (thrown: unknown) => Result.err(onThrow(thrown) as never),
@@ -376,7 +376,7 @@ export class Result<T, E> {
         );
         return Result.combineFirst(settled);
       };
-      return AsyncResult.from(settle()) as never;
+      return AsyncResultImpl.from(settle()) as never;
     }
 
     return Result.combineFirst(results as readonly AnyResult[]) as never;
@@ -421,7 +421,7 @@ export class Result<T, E> {
         );
         return Result.combineEvery(settled);
       };
-      return AsyncResult.from(gather()) as never;
+      return AsyncResultImpl.from(gather()) as never;
     }
 
     return Result.combineEvery(results as readonly AnyResult[]) as never;
@@ -494,7 +494,7 @@ export class Result<T, E> {
 
   /** Lifts this `Result` into an already-settled `AsyncResult`. */
   toAsync(): AsyncResult<T, E> {
-    return AsyncResult.from(this.getResult());
+    return AsyncResultImpl.from(this.getResult());
   }
 
   /**
@@ -560,7 +560,7 @@ export class Result<T, E> {
     if (!this._isOk) return skip(this, fn);
     const produced: unknown = fn(this._value as T);
     if (!(produced instanceof Promise)) return this as never;
-    return AsyncResult.from(produced.then(() => this)) as never;
+    return AsyncResultImpl.from(produced.then(() => this)) as never;
   }
 
   /** Runs a side effect on the error and returns the result unchanged. */
@@ -568,7 +568,7 @@ export class Result<T, E> {
     if (this._isOk) return skip(this, fn);
     const produced: unknown = fn(this._error as E);
     if (!(produced instanceof Promise)) return this as never;
-    return AsyncResult.from(produced.then(() => this)) as never;
+    return AsyncResultImpl.from(produced.then(() => this)) as never;
   }
 
   /**
@@ -641,10 +641,10 @@ export class Result<T, E> {
 /**
  * A promise of a {@link Result}, with the same chaining surface.
  *
- * Not exported: you never construct one directly. A chain becomes an
- * `AsyncResult` the moment one of its callbacks returns a promise, and every
- * method on it returns another one, so a whole asynchronous pipeline reads as
- * one flat chain with no intermediate `await`.
+ * Exported as a type only, because you never construct one directly. A chain
+ * becomes an `AsyncResult` the moment one of its callbacks returns a promise,
+ * and every method on it returns another one, so a whole asynchronous pipeline
+ * reads as one flat chain with no intermediate `await`.
  *
  * Its surface is deliberately a **subset** of `Result`'s: the chaining methods,
  * plus `getResult()`. Nothing reads a value — no accessors, no `match()`, no
@@ -658,12 +658,17 @@ export class Result<T, E> {
  *
  * Deliberately **not** thenable — `await chain` does nothing useful.
  */
-export class AsyncResult<T, E> {
+export interface AsyncResult<T, E> extends AsyncResultImpl<T, E> {}
+
+// Kept apart from the public interface because the declaration bundler drops
+// the `type` modifier when re-exporting a class, advertising a value the
+// JavaScript does not have.
+class AsyncResultImpl<T, E> {
   private constructor(private readonly promise: Promise<Result<T, E>>) {}
 
   /** Wraps a `Promise<Result<T, E>>`. Internal — the chain calls this for you. */
   static from<T, E>(promise: Promise<Result<T, E>>): AsyncResult<T, E> {
-    return new AsyncResult(promise);
+    return new AsyncResultImpl(promise);
   }
 
   // ── resolution ────────────────────────────────────────────────────────
@@ -680,7 +685,7 @@ export class AsyncResult<T, E> {
 
   /** Runs a side effect on the success value; awaited if it returns a promise. */
   tap(fn: (value: T) => void | Promise<void>): AsyncResult<T, E> {
-    return new AsyncResult(
+    return new AsyncResultImpl(
       this.promise.then(async (r) => {
         if (r.isOk) await fn(r.value as T);
         return r;
@@ -690,7 +695,7 @@ export class AsyncResult<T, E> {
 
   /** Runs a side effect on the error; awaited if it returns a promise. */
   tapError(fn: (error: E) => void | Promise<void>): AsyncResult<T, E> {
-    return new AsyncResult(
+    return new AsyncResultImpl(
       this.promise.then(async (r) => {
         if (!r.isOk) await fn(r.error as E);
         return r;
@@ -703,14 +708,14 @@ export class AsyncResult<T, E> {
    * `fn` may return a result, a promise of one, or another `AsyncResult`.
    */
   mapValue<R extends ResultLike>(fn: (value: T) => R): AsyncResult<InferOk<R>, E | InferErr<R>> {
-    return new AsyncResult(
+    return new AsyncResultImpl(
       this.promise.then((r) => (r.isOk ? (settle(fn(r.value as T)) as never) : (r as never))),
     ) as never;
   }
 
   /** Runs `fn` on the error; passes a success through untouched. */
   mapError<R extends ResultLike>(fn: (error: E) => R): AsyncResult<T | InferOk<R>, InferErr<R>> {
-    return new AsyncResult(
+    return new AsyncResultImpl(
       this.promise.then((r) => (r.isOk ? (r as never) : (settle(fn(r.error as E)) as never))),
     ) as never;
   }
@@ -730,7 +735,7 @@ export class AsyncResult<T, E> {
   ): AsyncResult<T | InferOk<R>, UnmatchedBy<E, Cs[number]> | InferErr<R>> {
     const handler = args[args.length - 1] as (error: unknown) => R;
     const classes = args.slice(0, -1) as unknown as Cs;
-    return new AsyncResult(
+    return new AsyncResultImpl(
       this.promise.then((r) =>
         !r.isOk && classes.some((c) => r.error instanceof c)
           ? (settle(handler(r.error)) as never)
